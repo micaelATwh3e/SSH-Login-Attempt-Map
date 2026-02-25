@@ -525,10 +525,10 @@ def resolve_pending_ips_once(limit: int = GEOLOOKUPS_PER_CYCLE) -> int:
             connection.execute(
                 """
                 UPDATE source_ip_history
-                SET status = 'unresolved', provider = 'Non-routable', retry_after = NULL, last_seen = ?
+                SET status = 'unresolved', provider = 'Non-routable', retry_after = NULL
                 WHERE source_path = ? AND ip = ?
                 """,
-                (now, str(row["source_path"]), ip),
+                (str(row["source_path"]), ip),
             )
 
         pending_rows = connection.execute(
@@ -558,12 +558,11 @@ def resolve_pending_ips_once(limit: int = GEOLOOKUPS_PER_CYCLE) -> int:
                     connection.execute(
                         """
                         UPDATE source_ip_history
-                        SET status = ?, last_seen = ?, country = ?, city = ?, isp = ?, provider = ?, retry_count = ?, retry_after = NULL
+                        SET status = ?, country = ?, city = ?, isp = ?, provider = ?, retry_count = ?, retry_after = NULL
                         WHERE source_path = ? AND ip = ?
                         """,
                         (
                             "unresolved",
-                            now,
                             "Unknown",
                             "Unknown",
                             "Unknown",
@@ -580,10 +579,10 @@ def resolve_pending_ips_once(limit: int = GEOLOOKUPS_PER_CYCLE) -> int:
                 connection.execute(
                     """
                     UPDATE source_ip_history
-                    SET retry_count = ?, retry_after = ?, last_seen = ?
+                    SET retry_count = ?, retry_after = ?
                     WHERE source_path = ? AND ip = ?
                     """,
-                    (next_retry_count, retry_after, now, source_path, ip),
+                    (next_retry_count, retry_after, source_path, ip),
                 )
                 continue
 
@@ -591,12 +590,11 @@ def resolve_pending_ips_once(limit: int = GEOLOOKUPS_PER_CYCLE) -> int:
                 connection.execute(
                     """
                     UPDATE source_ip_history
-                    SET status = ?, last_seen = ?, country = ?, city = ?, isp = ?, provider = ?, retry_count = ?, retry_after = NULL
+                    SET status = ?, country = ?, city = ?, isp = ?, provider = ?, retry_count = ?, retry_after = NULL
                     WHERE source_path = ? AND ip = ?
                     """,
                     (
                         "unresolved",
-                        now,
                         "Unknown",
                         "Unknown",
                         "Unknown",
@@ -611,7 +609,7 @@ def resolve_pending_ips_once(limit: int = GEOLOOKUPS_PER_CYCLE) -> int:
             connection.execute(
                 """
                 UPDATE source_ip_history
-                SET lat = ?, lon = ?, country = ?, city = ?, isp = ?, provider = ?, status = ?, last_seen = ?, retry_count = 0, retry_after = NULL
+                SET lat = ?, lon = ?, country = ?, city = ?, isp = ?, provider = ?, status = ?, retry_count = 0, retry_after = NULL
                 WHERE source_path = ? AND ip = ?
                 """,
                 (
@@ -622,7 +620,6 @@ def resolve_pending_ips_once(limit: int = GEOLOOKUPS_PER_CYCLE) -> int:
                     marker["isp"],
                     marker["provider"],
                     "mapped",
-                    now,
                     source_path,
                     ip,
                 ),
@@ -656,10 +653,10 @@ def requeue_legacy_unresolved_once(limit: int = UNRESOLVED_REQUEUE_BATCH) -> int
             connection.execute(
                 """
                 UPDATE source_ip_history
-                SET status = 'pending', provider = 'Pending', retry_after = ?, last_seen = ?
+                SET status = 'pending', provider = 'Pending', retry_after = ?
                 WHERE source_path = ? AND ip = ?
                 """,
-                (now, now, str(row["source_path"]), str(row["ip"])),
+                (now, str(row["source_path"]), str(row["ip"])),
             )
 
         connection.commit()
@@ -698,7 +695,7 @@ def fetch_marker_payload(days: int | None = None, auth_filter: str = "all") -> d
             params = (source_path,)
         else:
             cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
-            where_days = " AND last_seen >= ?"
+            where_days = " AND first_seen >= ?"
             params = (source_path, cutoff)
 
         if auth_filter == "accepted":
