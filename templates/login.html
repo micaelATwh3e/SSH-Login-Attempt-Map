@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SSH Login Attempt Map - Sign in</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+  </head>
+  <body>
+    <main>
+      <section class="hero" style="max-width: 560px; margin: 60px auto; grid-template-columns: 1fr;">
+        <div class="card">
+          <h2>Sign in</h2>
+          <p style="margin-bottom: 16px;">Authentication is required to access SSH Login Attempt Map.</p>
+          {% if error %}
+          <div class="range-meta" style="color: #8b2f2f; margin-bottom: 12px;">{{ error }}</div>
+          {% endif %}
+          <form method="post" action="{{ url_for('login') }}">
+            <input type="hidden" name="next" value="{{ next_path }}" />
+            <div class="source-row">
+              <label for="username">Username</label>
+              <input id="username" name="username" type="text" value="{{ username }}" autocomplete="username" required />
+            </div>
+            <div class="source-row">
+              <label for="password">Password</label>
+              <input id="password" name="password" type="password" autocomplete="current-password" required />
+            </div>
+            <div class="source-row" style="margin-top: 18px;">
+              <button type="submit" style="max-width: 180px;">Sign in</button>
+            </div>
+          </form>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

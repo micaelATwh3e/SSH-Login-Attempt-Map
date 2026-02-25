@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SSH Login Attempt Map</title>
+    <link
+      rel="stylesheet"
+      href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+      crossorigin=""
+    />
+    <link
+      rel="stylesheet"
+      href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css"
+    />
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <h1>SSH Login Attempt Map</h1>
+        <span>Realtime Log Intelligence</span>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div class="card">
+          <h2>SSH login geolocation map</h2>
+          <div class="source-row">
+            <label for="auth-select">Auth result filter</label>
+            <select id="auth-select">
+              <option value="all" {% if selected_auth_filter == 'all' %}selected{% endif %}>All</option>
+              <option value="accepted" {% if selected_auth_filter == 'accepted' %}selected{% endif %}>Accepted</option>
+              <option value="refused" {% if selected_auth_filter == 'refused' %}selected{% endif %}>Refused</option>
+            </select>
+          </div>
+          <div class="source-row">
+            <label for="days-input">Show last days</label>
+            <input id="days-input" type="range" min="1" max="{{ max_days }}" value="{{ selected_days if selected_days is not none else max_days }}" />
+            <div class="range-meta">Days: <span id="days-value">{{ selected_days if selected_days is not none else max_days }}</span> / {{ max_days }}</div>
+          </div>
+        </div>
+        <div class="grid">
+          <div class="stat">
+            <span>Unique IPs</span>
+            <strong id="stat-unique">{{ stats.unique_ips }}</strong>
+          </div>
+          <div class="stat">
+            <span>Mapped</span>
+            <strong id="stat-mapped">{{ stats.mapped_ips }}</strong>
+          </div>
+          <div class="stat">
+            <span>Log Hits</span>
+            <strong id="stat-hits">{{ stats.total_hits }}</strong>
+          </div>
+        </div>
+      </section>
+
+      <section class="card map-card">
+        <div id="map"></div>
+        <div class="live-pill">
+          Source <span id="active-source">{{ active_source }}</span><br />
+          Range <span id="active-days">{{ selected_days if selected_days is not none else 'all' }}</span><br />
+          Update <span id="updated-at">{{ updated_at }}</span>
+        </div>
+      </section>
+    </main>
+
+    <script id="marker-data" type="application/json">{{ markers|tojson }}</script>
+    <script
+      src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+      integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+      crossorigin=""
+    ></script>
+    <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+    <script>
+      const map = L.map("map", {
+        zoomControl: false,
+        worldCopyJump: true,
+      }).setView([20, 0], 2);
+
+      L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
+        attribution: '&copy; OpenStreetMap &copy; CARTO',
+        subdomains: "abcd",
+        maxZoom: 20,
+      }).addTo(map);
+
+      L.control
+        .zoom({
+          position: "bottomright",
+        })
+        .addTo(map);
+
+      const markerDataRaw = document.getElementById("marker-data")?.textContent || "[]";
+      const firstPoints = JSON.parse(markerDataRaw);
+      const daysInput = document.getElementById("days-input");
+      const daysValueEl = document.getElementById("days-value");
+      const authSelect = document.getElementById("auth-select");
+      const activeSourceEl = document.getElementById("active-source");
+      const activeDaysEl = document.getElementById("active-days");
+      const activeSource = "{{ active_source }}";
+      let selectedDays = daysInput?.value?.trim() || "{{ selected_days if selected_days is not none else max_days }}";
+      let selectedAuth = authSelect?.value || "{{ selected_auth_filter }}";
+      const markerLayer = L.markerClusterGroup({
+        maxClusterRadius: 55,
+        spiderfyOnMaxZoom: true,
+        showCoverageOnHover: false,
+        iconCreateFunction(cluster) {
+          const count = cluster.getChildCount();
+          const tier = count >= 50 ? "high" : count >= 20 ? "mid" : "low";
+          return L.divIcon({
+            html: `<div><span>${count}</span></div>`,
+            className: `cluster-marker cluster-${tier}`,
+            iconSize: L.point(42, 42),
+          });
+        },
+      }).addTo(map);
+
+      let hasAutoFitted = false;
+
+      function authSummary(point) {
+        const accepted = Number(point.accepted_hits || 0);
+        const refused = Number(point.refused_hits || 0);
+        if (accepted > 0 && refused > 0) return "mixed";
+        if (accepted > 0) return "accepted";
+        if (refused > 0) return "refused";
+        return "unknown";
+      }
+
+      function authStatusColors(summary) {
+        if (summary === "accepted") return { fill: "#2a7f62", stroke: "#1f5f49" };
+        if (summary === "refused") return { fill: "#b23b3b", stroke: "#872c2c" };
+        if (summary === "mixed") return { fill: "#b0741b", stroke: "#875611" };
+        return { fill: "#4f6fae", stroke: "#3b5484" };
+      }
+
+      function renderPoints(points) {
+        markerLayer.clearLayers();
+        const markers = [];
+
+        points.forEach((point) => {
+          const summary = authSummary(point);
+          const colors = authStatusColors(summary);
+          const marker = L.circleMarker([point.lat, point.lon], {
+            radius: 6,
+            fillColor: colors.fill,
+            color: colors.stroke,
+            weight: 1.4,
+            opacity: 0.95,
+            fillOpacity: 0.8,
+          });
+
+          marker.bindPopup(`
+            <div class="popup">
+              <strong>${point.ip}</strong><br />
+              ${point.city}, ${point.country}<br />
+              <span>${point.isp}</span><br />
+              <span>Provider: ${point.provider || "Unknown"}</span><br />
+              <span>Auth status: ${summary}</span><br />
+              <span>Accepted: ${point.accepted_hits || 0}</span><br />
+              <span>Refused: ${point.refused_hits || 0}</span><br />
+              <span>Hits: ${point.hits}</span><br />
+              <span>Area density: ${point.area_count}</span>
+            </div>
+          `);
+
+          markers.push(marker);
+        });
+
+        markerLayer.addLayers(markers);
+
+        if (!hasAutoFitted && markers.length > 0) {
+          const group = L.featureGroup(markers);
+          map.fitBounds(group.getBounds().pad(0.25));
+          hasAutoFitted = true;
+        }
+      }
+
+      function updateStats(stats, updatedAt) {
+        const uniqueEl = document.getElementById("stat-unique");
+        const mappedEl = document.getElementById("stat-mapped");
+        const hitsEl = document.getElementById("stat-hits");
+        const updatedEl = document.getElementById("updated-at");
+
+        if (uniqueEl) uniqueEl.textContent = stats.unique_ips;
+        if (mappedEl) mappedEl.textContent = stats.mapped_ips;
+        if (hitsEl) hitsEl.textContent = stats.total_hits;
+        if (updatedEl) updatedEl.textContent = updatedAt;
+        if (activeSourceEl) activeSourceEl.textContent = activeSource;
+        if (activeDaysEl) activeDaysEl.textContent = selectedDays || "all";
+        if (daysValueEl) daysValueEl.textContent = selectedDays;
+      }
+
+      async function refreshMarkers() {
+        try {
+          let endpoint = `/api/markers?days=${encodeURIComponent(selectedDays)}&auth=${encodeURIComponent(selectedAuth)}`;
+          const response = await fetch(endpoint, { cache: "no-store" });
+          if (!response.ok) return;
+
+          const payload = await response.json();
+          renderPoints(Array.isArray(payload.markers) ? payload.markers : []);
+          updateStats(payload.stats || {}, payload.updated_at || "-");
+        } catch (_error) {
+        }
+      }
+
+      if (daysInput) {
+        daysInput.addEventListener("input", () => {
+          const raw = daysInput.value.trim();
+          selectedDays = raw;
+          if (daysValueEl) daysValueEl.textContent = selectedDays;
+        });
+
+        daysInput.addEventListener("change", () => {
+          const raw = daysInput.value.trim();
+          selectedDays = raw;
+          hasAutoFitted = false;
+          refreshMarkers();
+        });
+      }
+
+      if (authSelect) {
+        authSelect.addEventListener("change", () => {
+          selectedAuth = authSelect.value;
+          hasAutoFitted = false;
+          refreshMarkers();
+        });
+      }
+
+      renderPoints(firstPoints);
+      refreshMarkers();
+      setInterval(refreshMarkers, 5000);
+    </script>
+  </body>
+</html>
