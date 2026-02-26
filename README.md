@@ -64,6 +64,14 @@ python3 -m pip install -r requirements.txt
 python3 app.py
 ```
 
+Optional runtime flags:
+
+```bash
+APP_DEBUG=1 APP_USE_RELOADER=0 APP_THREADED=0 APP_PORT=12100 APP_WATCH_INTERVAL_SECONDS=3600 APP_UI_REFRESH_MS=3600000 python3 app.py
+```
+
+Defaults are conservative (`APP_DEBUG=0`, `APP_USE_RELOADER=0`, `APP_THREADED=0`, `APP_WATCH_INTERVAL_SECONDS=3600`, `APP_UI_REFRESH_MS=3600000`) to reduce open file descriptor pressure.
+
 Open:
 
 - http://127.0.0.1:12100
@@ -114,3 +122,20 @@ python3 app.py
 
 - The app geolocates with retry/backoff to avoid provider rate limits.
 - New data may appear progressively on the map.
+
+### OSError: Too many open files
+
+1) Check your current per-process file descriptor limit:
+
+```bash
+ulimit -n
+```
+
+2) Raise it for the current shell session before starting the app:
+
+```bash
+ulimit -n 8192
+python3 app.py
+```
+
+3) Ensure you are not running multiple copies of the app at once.

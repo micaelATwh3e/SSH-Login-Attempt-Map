@@ -103,6 +103,8 @@
       const activeSource = "{{ active_source }}";
       let selectedDays = daysInput?.value?.trim() || "{{ selected_days if selected_days is not none else max_days }}";
       let selectedAuth = authSelect?.value || "{{ selected_auth_filter }}";
+      let refreshInFlight = false;
+      let refreshController = null;
       const markerLayer = L.markerClusterGroup({
         maxClusterRadius: 55,
         spiderfyOnMaxZoom: true,
@@ -194,15 +196,25 @@
       }
 
       async function refreshMarkers() {
+        if (refreshInFlight) {
+          return;
+        }
+
+        refreshInFlight = true;
+        refreshController?.abort();
+        refreshController = new AbortController();
+
         try {
           let endpoint = `/api/markers?days=${encodeURIComponent(selectedDays)}&auth=${encodeURIComponent(selectedAuth)}`;
-          const response = await fetch(endpoint, { cache: "no-store" });
+          const response = await fetch(endpoint, { cache: "no-store", signal: refreshController.signal });
           if (!response.ok) return;
 
           const payload = await response.json();
           renderPoints(Array.isArray(payload.markers) ? payload.markers : []);
           updateStats(payload.stats || {}, payload.updated_at || "-");
         } catch (_error) {
+        } finally {
+          refreshInFlight = false;
         }
       }
 
@@ -231,7 +243,7 @@
 
       renderPoints(firstPoints);
       refreshMarkers();
-      setInterval(refreshMarkers, 5000);
+      setInterval(refreshMarkers, {{ ui_refresh_ms|int }});
     </script>
   </body>
 </html>

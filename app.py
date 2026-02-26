@@ -34,7 +34,7 @@ IPAPI_CO_ENDPOINT = "https://ipapi.co/{ip}/json/"
 IPSB_ENDPOINT = "https://api.ip.sb/geoip/{ip}"
 IPV4_PATTERN = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 JOURNAL_TS_PATTERN = re.compile(r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)")
-WATCH_INTERVAL_SECONDS = 3
+WATCH_INTERVAL_SECONDS = 3600
 INIT_RETRY_ATTEMPTS = 30
 INIT_RETRY_SLEEP_SECONDS = 0.2
 GEOLOOKUPS_PER_CYCLE = 2
@@ -61,6 +61,20 @@ def parse_bool_env(name: str, default: bool = False) -> bool:
     if value is None:
         return default
     return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def parse_int_env(name: str, default: int) -> int:
+    value = os.environ.get(name)
+    if value is None:
+        return default
+    try:
+        return int(value)
+    except ValueError:
+        return default
+
+
+WATCH_INTERVAL_SECONDS = max(1, parse_int_env("APP_WATCH_INTERVAL_SECONDS", WATCH_INTERVAL_SECONDS))
+UI_REFRESH_MS = max(1000, parse_int_env("APP_UI_REFRESH_MS", 3600000))
 
 
 app.config.update(
@@ -993,6 +1007,7 @@ def index() -> str:
         selected_days=selected_days,
         max_days=max_days,
         selected_auth_filter=selected_auth_filter,
+        ui_refresh_ms=UI_REFRESH_MS,
     )
 
 
@@ -1006,16 +1021,22 @@ def markers_api() -> Any:
     return jsonify(fetch_marker_payload(selected_days, selected_auth_filter))
 
 
-def is_reloader_active_process() -> bool:
-    if not app.debug:
+def is_reloader_active_process(debug_mode: bool, use_reloader: bool) -> bool:
+    if not (debug_mode and use_reloader):
         return True
     return os.environ.get("WERKZEUG_RUN_MAIN") == "true"
 
 
 if __name__ == "__main__":
-    if is_reloader_active_process():
+    debug_mode = parse_bool_env("APP_DEBUG", False)
+    use_reloader = debug_mode and parse_bool_env("APP_USE_RELOADER", False)
+    host = os.environ.get("APP_HOST", "0.0.0.0")
+    port = parse_int_env("APP_PORT", 12100)
+    threaded = parse_bool_env("APP_THREADED", False)
+
+    if is_reloader_active_process(debug_mode, use_reloader):
         init_storage()
         process_journalctl_ssh_once()
         requeue_legacy_unresolved_once()
         start_watcher()
-    app.run(debug=True, port=12100, host="0.0.0.0")
+    app.run(debug=debug_mode, use_reloader=use_reloader, threaded=threaded, port=port, host=host)
